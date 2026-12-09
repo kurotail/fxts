@@ -322,9 +322,9 @@ func TestPlaceThenCloseIsExactlyReversible(t *testing.T) {
 	require.True(t, s.Quota.Equal(decimal.RequireFromString("989.1488")))
 	assertQuotaInvariant(t, db, account)
 
-	// Closing at a higher price pays the move: 100 units of a 0.01488 rise. The
-	// margin comes back as well, but as free margin — it was never subtracted from
-	// balance, so it must not be added back to it.
+	// Closing at a higher price pays the move: 100 units of a 0.01478 rise, priced at
+	// the bid — the side a long sells into. The margin comes back as well, but as free
+	// margin: it was never subtracted from balance, so it must not be added back to it.
 	closeID := uuid.NewV7()
 	outcomes, err = db.ApplyClose(context.Background(),
 		[]model.Item{closeItem(account, order, closeID, wire.SourceUser)}, fixedQuote("1.10000", "1.09990"))
@@ -333,12 +333,12 @@ func TestPlaceThenCloseIsExactlyReversible(t *testing.T) {
 
 	data := outcomes[0].Data.(wire.CloseData)
 	require.Equal(t, "10.8512000000", wire.Text(data.MarginReturned.Money), "the margin stored at open is what comes back")
-	require.Equal(t, "1.1000000000", wire.Text(data.CloseQuote.Money), "a BUY closes against the ask")
-	require.Equal(t, "1.4880000000", wire.Text(data.BalanceChange.Money),
+	require.Equal(t, "1.0999000000", wire.Text(data.CloseQuote.Money), "a BUY closes against the bid")
+	require.Equal(t, "1.4780000000", wire.Text(data.BalanceChange.Money),
 		"balance moves by the PnL only; the margin returns to quota")
 
 	s = db.snapshot(t, account)
-	require.True(t, s.Balance.Equal(decimal.RequireFromString("1001.488")))
+	require.True(t, s.Balance.Equal(decimal.RequireFromString("1001.478")))
 	require.True(t, s.Quota.Equal(s.Balance), "nothing is locked once the position is closed")
 	require.Equal(t, 0, s.Open)
 	require.Equal(t, 1, s.Closes)
@@ -350,17 +350,17 @@ func TestAShortProfitsWhenThePriceFalls(t *testing.T) {
 	_, err := db.ApplyAccount(context.Background(), []model.Item{createItem(account, user, "1000")})
 	require.NoError(t, err)
 
-	// A SELL opens at the bid and closes at the bid: margin 10.85, and the move is
-	// inverted, so a fall is a gain.
+	// A SELL opens at the bid and closes at the ask: margin 10.85, and the move is
+	// inverted, so a fall in the ask it must buy back at is a gain.
 	_, err = db.ApplyPlace(context.Background(), []model.Item{placeItem(account, order, "EURUSD", "SELL", 100, "1.08500")})
 	require.NoError(t, err)
 
 	outcomes, err := db.ApplyClose(context.Background(),
-		[]model.Item{closeItem(account, order, uuid.NewV7(), wire.SourceUser)}, fixedQuote("1.08510", "1.07990"))
+		[]model.Item{closeItem(account, order, uuid.NewV7(), wire.SourceUser)}, fixedQuote("1.07990", "1.07970"))
 	require.NoError(t, err)
 
 	data := outcomes[0].Data.(wire.CloseData)
-	require.Equal(t, "1.0799000000", wire.Text(data.CloseQuote.Money), "a SELL closes against the bid")
+	require.Equal(t, "1.0799000000", wire.Text(data.CloseQuote.Money), "a SELL closes against the ask")
 	require.Equal(t, "0.5100000000", wire.Text(data.BalanceChange.Money), "a falling price is a gain for a short")
 
 	s := db.snapshot(t, account)
@@ -558,7 +558,7 @@ func TestACloseBatchClosesWhatItCanAndAnswersTheRest(t *testing.T) {
 
 	// The replay reports what was credited, and no post-state it did not read.
 	data := outcomes[2].Data.(wire.CloseData)
-	require.Equal(t, "-1.4900000000", wire.Text(data.BalanceChange.Money),
+	require.Equal(t, "-1.5000000000", wire.Text(data.BalanceChange.Money),
 		"the stored close row is the truth about what was credited")
 	require.Nil(t, data.BalanceAfter, "a replay reads the close row, not the account row")
 	raw, err := json.Marshal(outcomes[2].Data)
@@ -567,12 +567,12 @@ func TestACloseBatchClosesWhatItCanAndAnswersTheRest(t *testing.T) {
 
 	s := db.snapshot(t, a)
 	require.Equal(t, 1, s.Open, "an unpriced close leaves the position open, as a one-at-a-time close does")
-	require.True(t, s.Balance.Equal(decimal.RequireFromString("1001.488")))
+	require.True(t, s.Balance.Equal(decimal.RequireFromString("1001.478")))
 	assertQuotaInvariant(t, db, a)
 
 	s = db.snapshot(t, b)
 	require.Equal(t, 1, s.Closes, "one close row for one order, whatever the batch carried")
-	require.True(t, s.Balance.Equal(decimal.RequireFromString("998.51")))
+	require.True(t, s.Balance.Equal(decimal.RequireFromString("998.50")))
 	assertQuotaInvariant(t, db, b)
 }
 
@@ -597,7 +597,7 @@ func TestACloseBatchOfTheSameCloseCreditsOnce(t *testing.T) {
 
 	first := outcomes[0].Data.(wire.CloseData)
 	second := outcomes[1].Data.(wire.CloseData)
-	require.Equal(t, "1.4880000000", wire.Text(first.BalanceChange.Money))
+	require.Equal(t, "1.4780000000", wire.Text(first.BalanceChange.Money))
 	require.Equal(t, first.Symbol, second.Symbol)
 	require.Equal(t, first.MarginReturned, second.MarginReturned)
 	require.Equal(t, first.BalanceChange, second.BalanceChange)
@@ -606,7 +606,7 @@ func TestACloseBatchOfTheSameCloseCreditsOnce(t *testing.T) {
 
 	s := db.snapshot(t, account)
 	require.Equal(t, 1, s.Closes)
-	require.True(t, s.Balance.Equal(decimal.RequireFromString("1001.488")), "credited once")
+	require.True(t, s.Balance.Equal(decimal.RequireFromString("1001.478")), "credited once")
 	assertQuotaInvariant(t, db, account)
 }
 
@@ -968,8 +968,9 @@ func TestGatewayViewsShowWhatTheGatewayRenders(t *testing.T) {
 	require.Equal(t, closeID, pguuid.MustFrom(gotCloseID))
 	require.Equal(t, order, pguuid.MustFrom(closeOrderID))
 	require.Equal(t, wire.SourceGatewayUser, source)
-	require.True(t, closeQuote.Equal(decimal.RequireFromString("1.10000")))
-	require.True(t, balanceChange.Equal(decimal.RequireFromString("1.488")))
+	require.True(t, closeQuote.Equal(decimal.RequireFromString("1.09990")),
+		"the view shows the bid a long closed at, not the ask it opened at")
+	require.True(t, balanceChange.Equal(decimal.RequireFromString("1.478")))
 
 	// The join the gateway's GET /orders makes: one LEFT JOIN on order_id, so an
 	// open order survives with a NULL close.
@@ -988,7 +989,7 @@ func TestGatewayViewsShowWhatTheGatewayRenders(t *testing.T) {
 	require.NoError(t, db.pool.QueryRow(ctx,
 		`SELECT balance, quota, status FROM gateway_accounts WHERE account_id = $1`, pguuid.To(account)).
 		Scan(&balance, &quota, &acctStatus))
-	require.True(t, balance.Equal(decimal.RequireFromString("1001.488")))
+	require.True(t, balance.Equal(decimal.RequireFromString("1001.478")))
 	require.True(t, quota.Equal(balance), "nothing is locked once the position is closed")
 	require.Equal(t, "ACTIVE", acctStatus)
 

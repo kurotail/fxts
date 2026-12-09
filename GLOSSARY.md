@@ -110,7 +110,21 @@ units and never an `Amount`.
 reads back at a different scale, so a producer rounds to this before it publishes and
 nowhere else.
 
-**Side** — `BUY` or `SELL`. A BUY pays the ask, a SELL pays the bid.
+**Side** — `BUY` or `SELL`: which end of the book the *opening* transaction is against.
+A BUY pays the ask, a SELL pays the bid. It is the whole direction of a position and it
+is recorded once, on the order row, which is why a close carries no side of its own — the
+exit is on the other end, so `wire.ClosePrice` derives it from the side that opened.
+_Avoid_: order_side, direction, position side
+
+**Close price** — the end of the book a position exits at: the bid for a long, the ask
+for a short. It is the mirror of the price the position opened at, because closing is the
+opposite transaction of opening — selling what a BUY bought, buying back what a SELL sold
+(`wire.ClosePrice`, `docs/adr/fxts_common/0012-a-close-pays-the-other-side-of-the-book.md`).
+A position therefore pays the spread once each way, so a market that has not moved is not
+a free round trip. Risk prices Equity here and trading prices the close row here, which is
+what makes the margin level risk acts on and the PnL trading credits the same number.
+_Avoid_: exit price, settlement price, mark; `closes.close_quote` is the stored result of
+this rule, not the rule
 
 **Quote** — one symbol's price snapshot: the freshest bid/ask a process has seen, replaced
 only by a newer timestamp. `Ask` and `Bid` are exact decimals; `AskText` and `BidText` are
@@ -420,9 +434,10 @@ open position. Balance alone is what the account is worth if it closes nothing.
 _Avoid_: net asset value, capital, assets
 
 **Unrealized PnL** — what a position would realize if it closed at the freshest price this
-process holds: the move from the price it opened at to that price, times the amount,
-inverted for a short. A guess about a close that has not happened; realized PnL is the one
-that has.
+process holds, at its *close price*: the end of the book it can actually transact against,
+not the end it opened at. The move from the price it opened at to that price, times the
+amount, inverted for a short. A guess about a close that has not happened; realized PnL is
+the one that has.
 _Avoid_: profit, unrealized profit, floating PnL, mark-to-market
 
 **Used margin** — the collateral still locked by an account's open positions: the sum of

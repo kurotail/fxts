@@ -1,11 +1,12 @@
 // Package risk decides which accounts are below the stop-out level and asks for
 // their positions to be closed.
 //
-// The arithmetic is exact decimal throughout and copied from fxts_trading's close
-// formulas, so that a position this engine prices at a loss is a position trading
-// credits at the same loss. Margin Level is Equity over Used Margin, and the
-// comparison that ends a position's life is `level <= STOPOUT_LEVEL` — inclusive,
-// because a level exactly at the threshold is the level at which the engine acts.
+// The arithmetic is exact decimal throughout, and it shares the contract's close
+// price rule with fxts_trading — wire.ClosePrice — so that a position this engine
+// prices at a loss is a position trading credits at the same loss. Margin Level is
+// Equity over Used Margin, and the comparison that ends a position's life is
+// `level <= STOPOUT_LEVEL` — inclusive, because a level exactly at the threshold is
+// the level at which the engine acts.
 //
 // See GLOSSARY.md for the vocabulary and docs/fxts_risk/ARCHITECTURE.md for how a pass is
 // triggered.
@@ -52,27 +53,19 @@ type Verdict struct {
 	Missing []string
 }
 
-// ClosePrice is the price a position settles at: a long buys back at the ask, a
-// short sells into the bid. This mirrors fxts_trading's rule
-// (internal/repo/batch.go's closePrice) rather than re-deriving it — pricing a close at the
-// other side of the book would make this engine's Level disagree with the credit
-// trading actually posts.
-func ClosePrice(side string, q wire.Quote) wire.Money {
-	if side == wire.SideSell {
-		return q.Bid.Money
-	}
-	return q.Ask.Money
-}
-
 // UnrealizedPnL is what a position would gain or lose if it closed now: the move
 // from the price the order opened at to the price it would close at, times the
 // amount, inverted for a short.
+//
+// The exit price is wire.ClosePrice, the contract's rule, not a local answer: an
+// Equity built on a different side of the book than the credit trading posts is a
+// Level that disagrees with the money (docs/adr/fxts_common/0012).
 //
 // The margin is deliberately absent. It sits in quota, not in balance, so it is
 // neither part of Equity nor part of a PnL — that is the difference between Equity
 // and Quota, and getting it wrong would double-count the locked margin.
 func UnrealizedPnL(p state.Position, q wire.Quote) wire.Money {
-	move := ClosePrice(p.Side, q).Sub(p.Quote)
+	move := wire.ClosePrice(p.Side, q).Sub(p.Quote)
 	if p.Side == wire.SideSell {
 		move = move.Neg()
 	}

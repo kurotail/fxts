@@ -13,7 +13,12 @@
 // reads and writes through here rather than redefining a field, inventing a code, or
 // naming a topic of its own.
 //
-// What this package knows is the shape of a message and what makes one valid. What
-// it does not know is what a message means to do: the trading engine, the stop-out
-// rule and the streams all live above it.
+// What this package knows is the shape of a message, what makes one valid, and which
+// side of the book a place and a close transact against — OpenPrice and ClosePrice.
+// Both are spelled in MESSAGES.md as part of the contract, and two services with
+// their own answer are two services crediting different money for the same order
+// (docs/adr/fxts_common/0012).
+//
+// What it does not know is what a message means to do: the trading engine, the
+// stop-out level, the decision to close a position and the streams all live above it.
 package wire

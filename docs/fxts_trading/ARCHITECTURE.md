@@ -64,15 +64,19 @@ Two numbers per account, and mixing them up is the easiest way to get this wrong
 | `CLOSE_ORDER` / `FORCE_CLOSE`  | `+balance_change` (the PnL)         | `+balance_change + margin`  |
 
 Margin is collateral, not a fee: a place never touches balance, and a close returns
-the margin to quota — crediting it to balance as well pays the same money twice. Both
+the margin to quota — crediting it to balance as well pays the same money twice.
+`balance_change` is the PnL measured at the price the position *exits* at, which is the
+other side of the book from the one it opened at (`docs/adr/fxts_common/0012`). Both
 columns may go negative. There is no clamping and no margin call, because the risk
 engine decides that and says so with a `FORCE_CLOSE`.
 
 The invariant `quota = balance − Σ(open margins)` is asserted by every test that moves
 money, and `docs/fxts_trading/DATABASE.md` carries the SQL to check it in a live database.
 
-Leverage is fixed at 10. `amount` is integer units (> 0, ≤ 1e9), not money. A BUY
-opens and closes at the ask, a SELL at the bid.
+Leverage is fixed at 10. `amount` is integer units (> 0, ≤ 1e9), not money. A BUY opens
+at the ask and leaves at the bid, a SELL opens at the bid and leaves at the ask:
+`wire.OpenPrice` and `wire.ClosePrice` say which side of the book each end transacts
+against (`docs/adr/fxts_common/0012-a-close-pays-the-other-side-of-the-book.md`).
 
 ## Reliability
 
@@ -165,7 +169,6 @@ wrong, incomplete, or unsafe to follow literally.
 | `"qoutes"`, symbol `EGBPUSD`        | `quotes`, `GBPUSD` | Both were typos. Neither is accepted: the field is only ever `quotes`. A producer still carrying `qoutes` publishes an empty batch, so its symbols answer `NO_QUOTE` — a visible misspelling on the producer is better than a trading service that guesses at field names. |
 | `CREATE_ACCOUNT` has no `account_id`| requires `account_id`                | It is the idempotency key and the partition key. Without it a replayed create makes a second account. |
 | `orders.order_side`, `closes.order_side` | `side`                          | One name for one concept across the wire and the row.                  |
-| BUY realizes `(bid − order_quote) × amount` | BUY realizes `(ask − order_quote) × amount` | The spec priced a long's exit at the bid, which is where a *short* is exited. A long closes where a long can actually close. |
 | "Cannot delete if there are orders" | only **open** orders block deletion  | Closed positions are history; refusing them would mean an account that ever traded could never be removed. |
 | `closes.order_id` non-unique        | `UNIQUE`                             | Two closes crediting one order is the money bug the whole design guards. The index makes it structurally impossible. |
 | `numeric` untyped                   | `numeric(38, 10)`                    | An exact scale is what makes "what we write is what we read back" true, which is what lets a replay report the stored row. |

@@ -10,6 +10,8 @@ const accounts: Account[] = [
     quota: '5000.00', open_orders: 1, used_margin: '10000.00', provisioned: true, created_at: createdAt },
 ]
 
+// The seeded book. demo-02 is a closed short: it opened at the 1.26640 bid and left at
+// the 1.26416 ask below, which is 2.24 credited — the same arithmetic trading applies.
 const orders: Order[] = [
   { order_id: 'demo-01', account_id: 'demo-main', symbol: 'EURUSD', side: 'buy',
     amount: 1000, status: 'open', open_price: '1.08520', margin: '108.52',
@@ -17,15 +19,16 @@ const orders: Order[] = [
   { order_id: 'demo-02', account_id: 'demo-main', symbol: 'GBPUSD', side: 'sell',
     amount: 1000, status: 'closed', open_price: '1.26640', margin: '126.64',
     created_at: createdAt, close: { close_id: 'demo-c1', source: 'GATEWAY_USER',
-      close_price: '1.26410', balance_change: '2.30', created_at: createdAt } },
+      close_price: '1.26416', balance_change: '2.24', created_at: createdAt } },
   { order_id: 'demo-03', account_id: 'demo-krm', symbol: 'KRMUSD', side: 'buy',
     amount: 1000, status: 'open', open_price: '100.000', margin: '10000.00',
     created_at: createdAt, close: null },
 ]
 
-// The demo market, priced once: an order in demo mode opens at the ask this table shows,
-// so a price that moved between the panel and the order would make the rehearsal's
-// expected numbers wrong (README.md, "Day 5 離線彩排").
+// The demo market, priced once: an order in demo mode pays the ask on the way in and
+// receives the bid on the way out, so a price that moved between the panel and the
+// order would make the rehearsal's expected numbers wrong (README.md, "Day 5 離線彩排").
+// A round trip on this table costs the spread twice, which is what the backend does too.
 export const demoQuotes: Array<Omit<Quote, 'timestamp'>> = [
   { symbol: 'EURUSD', bid: '1.08518', ask: '1.08522' },
   { symbol: 'GBPUSD', bid: '1.26410', ask: '1.26416' },
@@ -106,8 +109,11 @@ export function createDemoFetch(
       }
       const quote = demoQuotes.find(item => item.symbol === order.symbol)
       if (!quote) return fail(422, 'validation_failed', '找不到該幣對的示範報價。')
-      // This simulator's contract (MESSAGES.md) marks longs at ask and shorts at bid.
-      const closePrice = order.side === 'buy' ? quote.ask : quote.bid
+      // A position leaves on the other side of the book from the one it opened at:
+      // a long sells into the bid, a short buys back at the ask. That is the rule
+      // backend/fxts_common/wire/commands.go defines and the backend prices with, so
+      // a rehearsal that pays the spread on the way out matches what trading credits.
+      const closePrice = order.side === 'buy' ? quote.bid : quote.ask
       const sign = order.side === 'buy' ? 1n : -1n
       const pnl = sign * (units(closePrice) - units(order.open_price)) * BigInt(order.amount)
       result = { ...order, status: 'closed', close: {

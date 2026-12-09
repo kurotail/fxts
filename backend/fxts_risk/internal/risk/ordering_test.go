@@ -38,7 +38,7 @@ func TestQueuedQuoteReturnsWhenContextCancelled(t *testing.T) {
 func TestTradeRedeliveryRetriesUnpublishedClose(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1, order2))
 	h.view.Replace(h.db.snap)
-	_, err := h.quotePass(h.quote("EURUSD", "1.11", "1.10"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.12", "1.11"))
 	require.NoError(t, err)
 	require.Empty(t, h.closes())
 	event := h.okClose(uuid.NewV7().String(), acctA.String(), order1.String(), "EURUSD", "-700")
@@ -117,7 +117,7 @@ func TestReconcileProtectsNewerEventAndRefreshesOtherAccounts(t *testing.T) {
 		uuid.NewV7().String(), acctA.String(), acctA.String()))}
 	_, err := h.tradePass(deposit)
 	require.NoError(t, err)
-	_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Empty(t, h.closes())
 	close(read.release)
@@ -126,7 +126,7 @@ func TestReconcileProtectsNewerEventAndRefreshesOtherAccounts(t *testing.T) {
 	require.Equal(t, "2000", h.view.AccountOrNil(acctA).Balance.String())
 	require.NotNil(t, h.view.AccountOrNil(acctB), "other accounts must not starve under trading activity")
 	h.clock.advance(100 * time.Millisecond)
-	_, err = h.quotePass(h.quote("EURUSD", "0.94", "0.93"))
+	_, err = h.quotePass(h.quote("EURUSD", "0.95", "0.94"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 1, "a protected position remains indexed for future price changes")
 }

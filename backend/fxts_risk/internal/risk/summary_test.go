@@ -46,8 +46,9 @@ func summaries(buf *bytes.Buffer) []string {
 }
 
 // The same book as the breach tests — balance 1000, one BUY of 10000 at 1.1 with
-// margin 1100 — priced at an ask that keeps Equity well above the level: nothing is
-// decided to be closed on any tick.
+// margin 1100 — priced at a bid that keeps Equity well above the level: a bid of 1.19
+// says the position has gained 900, so Level is 1.727 on any tick. Nothing is decided
+// to be closed.
 const healthyAsk = "1.2000000000"
 const healthyBid = "1.1900000000"
 
@@ -102,8 +103,8 @@ func TestABreachIsWrittenOnceThenGoesQuiet(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1))
 	require.Len(t, h.view.Replace(h.db.snap), 0)
 
-	// An ask of 1.055 puts Equity at 550 over Used Margin 1100: exactly 0.5.
-	_, err := h.quotePass(h.quote("EURUSD", "1.0550000000", "1.0549000000"))
+	// A bid of 1.055 puts Equity at 550 over Used Margin 1100: exactly 0.5.
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551000000", "1.0550000000"))
 	require.NoError(t, err)
 
 	require.Contains(t, buf.String(), "account below stop-out level")
@@ -118,7 +119,7 @@ func TestABreachIsWrittenOnceThenGoesQuiet(t *testing.T) {
 	// below the level — a count that has not moved is not news. The gauge carries it.
 	for i := 0; i < 5; i++ {
 		h.clock.advance(200 * time.Millisecond)
-		_, err := h.quotePass(h.quote("EURUSD", "1.0550000000", "1.0549000000"))
+		_, err := h.quotePass(h.quote("EURUSD", "1.0551000000", "1.0550000000"))
 		require.NoError(t, err)
 	}
 	require.Len(t, summaries(buf), 1, "a breach that persists is not re-reported every tick")
@@ -169,7 +170,7 @@ func TestAFailedPublishAlwaysWritesALine(t *testing.T) {
 	require.Len(t, h.view.Replace(h.db.snap), 0)
 	h.prod.err = errors.New("broker said no")
 
-	_, err := h.quotePass(h.quote("EURUSD", "1.0550000000", "1.0549000000"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551000000", "1.0550000000"))
 	require.Error(t, err)
 	require.Contains(t, buf.String(), "close burst not published")
 
@@ -182,7 +183,7 @@ func TestAFailedPublishAlwaysWritesALine(t *testing.T) {
 	// cannot ask for a close is not protecting anything.
 	for i := 0; i < 3; i++ {
 		h.clock.advance(200 * time.Millisecond)
-		_, err := h.quotePass(h.quote("EURUSD", "1.0550000000", "1.0549000000"))
+		_, err := h.quotePass(h.quote("EURUSD", "1.0551000000", "1.0550000000"))
 		require.Error(t, err)
 	}
 	require.Len(t, summaries(buf), 4, "a publish failure is not silenced by repetition")
