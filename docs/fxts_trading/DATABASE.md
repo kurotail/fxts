@@ -114,7 +114,7 @@ key; `order_id` is unique, which is the second close-once guard.
 | `account_id` | `uuid` FK → `accounts` | |
 | `symbol` | `text` | Redundant with `orders.symbol`, kept for audit. |
 | `amount` | `bigint` | Redundant with `orders.amount` on purpose: it is what was credited. |
-| `close_quote` | `numeric(38,10)` | The price it closed at: ask for a long, bid for a short. |
+| `close_quote` | `numeric(38,10)` | The price it closed at: bid for a long, ask for a short — the side the position could transact against, rounded to this column's scale (`docs/adr/fxts_common/0012`). |
 | `balance_change` | `numeric(38,10)` | Realized PnL, and the only thing this close moved in balance. The margin is not in it — the margin went back to quota. |
 | `source` | `text` | Who asked for the close: `GATEWAY_USER`, `GATEWAY_ADMIN`, `RISK_ENGINE`, `ACCOUNTCTL`, or the retired `USER` (ADR-0011). |
 | `created_at` | `bigint` | Envelope timestamp of the close command. |

@@ -104,6 +104,29 @@ func (p PlaceOrderPayload) OpenPrice(q Quote) Money {
 	return q.Bid.Money
 }
 
+// ClosePrice is the price a position exits at: the bid for a long, the ask for a
+// short. It takes the side the order *opened* with, because a close carries no side
+// of its own — the order row is the only source of one — and exiting means
+// transacting on the opposite side: selling what a BUY bought, buying back what a
+// SELL sold.
+//
+// This is the mirror of OpenPrice, and that mirroring is the whole point. Pricing an
+// exit at the side it opened at makes a round trip cost nothing: open a long at the
+// ask 100.030, close it at 100.030, and the spread never touched the account. A
+// position pays the spread once each way, which is what makes a gap in the market a
+// gap in Equity (docs/adr/fxts_common/0012).
+//
+// Nothing scales or validates the price here. A quote batch cannot carry a
+// non-positive ask or bid (ParseQuoteBatch drops one), and what a ledger row can
+// store is the reader's business, not the contract's — the same division OpenPrice
+// follows.
+func ClosePrice(side string, q Quote) Money {
+	if side == SideBuy {
+		return q.Bid.Money
+	}
+	return q.Ask.Money
+}
+
 // CloseOrderPayload is shared by CLOSE_ORDER and FORCE_CLOSE: the two differ only
 // in who may send them, so they share one shape and one code path. close_id is
 // what the executor deduplicates on, which is what makes a redelivered close

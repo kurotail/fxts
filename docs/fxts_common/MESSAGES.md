@@ -195,8 +195,12 @@ one code path and differ only in who may send them.
   source it is `VALIDATION` — including `GATEWAY_ADMIN`, which is attribution and
   not a capability. That authorization lives in the executor, not in `wire`.
 
-A long closes at the ask, a short at the bid. The close releases the margin back to
-quota, so an account whose only position was this order ends up with nothing locked.
+A close pays the other side of the book: a long leaves by selling into the **bid**, a
+short by buying back at the **ask** (`wire.ClosePrice`,
+`docs/adr/fxts_common/0012-a-close-pays-the-other-side-of-the-book.md`). A position
+therefore pays the spread once each way, which is why an unchanged market is not a
+free round trip. The close releases the margin back to quota, so an account whose only
+position was this order ends up with nothing locked.
 
 ### `CREATE_ACCOUNT` — topic `fx.accounts`
 
@@ -374,14 +378,16 @@ read. So a place moves no balance — it only adds a position.
 
 ```json
 { "close_id": "…", "order_id": "…", "symbol": "EURUSD",
-  "close_quote": "1.1000000000", "balance_change": "1.4880000000",
+  "close_quote": "1.0999000000", "balance_change": "1.4780000000",
   "margin_returned": "10.8512000000",
-  "balance_after": "1001.4880000000", "quota_after": "1001.4880000000" }
+  "balance_after": "1001.4780000000", "quota_after": "1001.4780000000" }
 ```
 
-`balance_change` is the realized PnL; `margin_returned` is what was released back
-to quota. On a replay of a close, `balance_after` and `quota_after` are absent —
-the stored row says what was credited, which is the part worth reporting again.
+`close_quote` is the bid this long sold into — the quote trading read when it
+processed the command, not the 1.10000 ask it could not sell to. `balance_change` is
+the realized PnL; `margin_returned` is what was released back to quota. On a replay of
+a close, `balance_after` and `quota_after` are absent — the stored row says what was
+credited, which is the part worth reporting again.
 Because they are absent sometimes, they are pointers, and absent means absent
 rather than zero.
 

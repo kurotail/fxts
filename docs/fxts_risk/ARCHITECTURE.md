@@ -61,13 +61,21 @@ money columns store, because an exact quotient of two decimals can be non-termin
 and a Level that cannot divide would otherwise be a Level nobody can compare.
 
 ```
-Close price      BUY → ask,  SELL → bid            (trading's rule, not re-derived)
+Close price      BUY → bid,  SELL → ask             (wire.ClosePrice)
 Unrealized PnL   (close − order quote) × amount, negated for a short
 Equity           Balance + Σ Unrealized PnL
 Used Margin      Σ margin of OPEN positions
 Margin Level     Equity / Used Margin
 Breach           Level ≤ STOPOUT_LEVEL, inclusive
 ```
+
+A position is priced at the side it can exit at — the other side from the one it
+opened at (`docs/adr/fxts_common/0012`). A long has no sell order to put into the ask,
+so reading its Equity there flatters the book: it keeps Level above the threshold while
+the bid already says the position is past it. Pricing both services from the same
+function is what makes the Level this engine acts on and the loss trading credits the
+same number. Issue #4 was a gold long whose liquidation waited seconds for an ask to
+reach the level the bid had already reached.
 
 Margin appears in Used Margin and nowhere in Equity: it sits in `quota`, not in
 `balance`, so counting it in Equity as well would double-count the locked margin.

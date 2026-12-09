@@ -381,7 +381,7 @@ func (d *DB) closeTx(ctx context.Context, tx pgx.Tx, items []model.Item, at mode
 			verdicts[i] = refuseClose(it, rejectFromErr(err))
 			continue
 		}
-		price, refusal := closePrice(r.Side, quote)
+		price, refusal := storeableCloseQuote(r.Side, quote)
 		if refusal != nil {
 			verdicts[i] = refuseClose(it, *refusal)
 			continue
@@ -532,17 +532,17 @@ func (d *DB) closeTx(ctx context.Context, tx pgx.Tx, items []model.Item, at mode
 	return outcomes, stampRows(commitAtCloses, stamped), nil
 }
 
-// closePrice is the price a position closes at: a long buys back at the ask, a
-// short sells into the bid. Using the wrong side of the book would credit a price
-// that never existed.
-func closePrice(side string, q wire.Quote) (wire.Money, *wire.Reject) {
-	price := q.Ask.Money
-	if side == wire.SideSell {
-		price = q.Bid.Money
-	}
-	// The open row and the close row use this same precision: calculating
-	// from an 11th decimal that neither row can store fabricates PnL.
-	price = wire.Scale10(price)
+// storeableCloseQuote is the contract's close price made safe to write into a
+// numeric(38,10) ledger row. Which side of the book a close pays is wire.ClosePrice's
+// answer, not this package's (docs/adr/fxts_common/0012); what remains here is
+// trading's own concern: the open row and the close row use this same precision, and
+// calculating from an 11th decimal that neither row can store fabricates PnL.
+//
+// A quote batch cannot carry a non-positive ask or bid, so the only way to reach the
+// refusal is a sub-tick price that rounds to zero — a market that has disappeared,
+// which is not a price a close may be credited at.
+func storeableCloseQuote(side string, q wire.Quote) (wire.Money, *wire.Reject) {
+	price := wire.Scale10(wire.ClosePrice(side, q))
 	if !price.IsPositive() {
 		r := wire.Rejectf(wire.CodeValidation, "close quote rounds to %s", price)
 		return wire.Zero, &r

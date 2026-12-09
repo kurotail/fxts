@@ -259,16 +259,17 @@ func TestEngineAnswersFromTheDatabase(t *testing.T) {
 	require.Equal(t, "10.8512000000", eventData(t, events[1])["margin"],
 		"priced against the cached ask, at the leverage the wire specifies")
 
-	// The price has moved since the open, which is the only reason the balance
-	// changes at all: a close at the open price would realize nothing.
+	// The price has moved since the open, which is why the balance changes at all.
+	// The bid is the number that matters here: it is where this long sells, and it
+	// has risen 0.01478 above the 1.08512 the position paid at the ask.
 	seedPrices(t, h.quotes, "EURUSD", "1.09990", "1.10000")
 	h.send(t, msgClose(t, account, order, uuid.NewV7(), wire.SourceUser))
 	events = h.prod.await(t, 3)
 	require.Equal(t, wire.StatusOK, events[2].Status)
 	closed := eventData(t, events[2])
-	require.Equal(t, "1.4880000000", closed["balance_change"], "the PnL, and nothing else")
-	require.Equal(t, "1001.4880000000", closed["balance_after"])
-	require.Equal(t, "1001.4880000000", closed["quota_after"],
+	require.Equal(t, "1.4780000000", closed["balance_change"], "the PnL, and nothing else")
+	require.Equal(t, "1001.4780000000", closed["balance_after"])
+	require.Equal(t, "1001.4780000000", closed["quota_after"],
 		"the close releases the margin, so nothing is locked any more")
 
 	require.Equal(t, 3, h.prod.commits(), "one acknowledgment per job, after the events")

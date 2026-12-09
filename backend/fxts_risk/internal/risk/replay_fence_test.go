@@ -24,7 +24,7 @@ func balanceNotice(id uuid.UUID, balance int) broker.Message {
 func TestPreviouslyUnseenWithdrawalAfterBootstrapCannotLiquidateFundedAccount(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1))
 	h.view.Replace(h.db.snap)
-	_, err := h.quotePass(h.quote("EURUSD", "1.10", "1.09"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.11", "1.10"))
 	require.NoError(t, err)
 	require.Empty(t, h.closes())
 
@@ -59,7 +59,7 @@ func TestFailedRefreshHoldsOnlyAffectedAccountUntilTruthIsReadable(t *testing.T)
 	require.ErrorIs(t, err, h.db.err)
 	require.False(t, committed)
 
-	_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 1)
 	require.Equal(t, acctB.String(), h.closes()[0].Payload.AccountID)
@@ -116,7 +116,7 @@ func TestCoalescedTradeReadDoesNotStallQuotesOrAllowAnOlderFullRead(t *testing.T
 		synctest.Wait()
 		require.Zero(t, db.calls, "a full read must not race past the pending scoped read")
 		require.Zero(t, commits)
-		err := h.engine.QuoteHandler(ctx, broker.Job{Msgs: []broker.Message{h.quote("EURUSD", "1.055", "1.0549")}, Commit: func() error { return nil }})
+		err := h.engine.QuoteHandler(ctx, broker.Job{Msgs: []broker.Message{h.quote("EURUSD", "1.0551", "1.055")}, Commit: func() error { return nil }})
 		require.NoError(t, err)
 		require.Len(t, h.closes(), 1)
 		require.Equal(t, acctB.String(), h.closes()[0].Payload.AccountID)

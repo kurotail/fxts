@@ -248,9 +248,10 @@ var (
 )
 
 // breachedSnapshot is the book one test case at a time: balance 1000, a BUY of
-// 10000 at 1.1 with margin 1100. An ask of 1.055 puts Equity at 550 over Used
-// Margin of 1100, which is a Margin Level of exactly 0.5 — the level at which the
-// engine acts.
+// 10000 at 1.1 with margin 1100. A bid of 1.055 — the side a long exits at — puts
+// Equity at 550 over Used Margin of 1100, which is a Margin Level of exactly 0.5:
+// the level at which the engine acts. Every quote in these tests therefore carries
+// the boundary number on the bid and an ask one tick above it.
 func breachedSnapshot(accountID uuid.UUID, orders ...uuid.UUID) repo.Snapshot {
 	margin := decimal.RequireFromString("1100.0000000000")
 	total := margin.Mul(decimal.NewFromInt(int64(len(orders))))
@@ -280,7 +281,7 @@ func TestBreachPublishesOneBurstThenCommits(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1, order2))
 	require.Len(t, h.view.Replace(h.db.snap), 0, "the snapshot must satisfy quota = balance − Σ margin")
 
-	committed, err := h.quotePass(h.quote("EURUSD", "1.0550000000", "1.0549000000"))
+	committed, err := h.quotePass(h.quote("EURUSD", "1.0551000000", "1.0550000000"))
 	require.NoError(t, err)
 	require.True(t, committed, "a decided pass must commit its offsets")
 
@@ -313,6 +314,51 @@ func TestBreachPublishesOneBurstThenCommits(t *testing.T) {
 	require.Equal(t, 2, h.engine.Stats().ClosesPublished)
 }
 
+// a2Snapshot is the book issue #4 replayed: balance 13000, one long of 1000 units of
+// gold opened at 100 with margin 10000, so quota is 3000 and Used Margin 10000.
+func a2Snapshot() repo.Snapshot {
+	margin := decimal.RequireFromString("10000.0000000000")
+	return repo.Snapshot{
+		Accounts: []repo.AccountRow{{
+			AccountID: acctA,
+			Balance:   decimal.RequireFromString("13000.0000000000"),
+			Quota:     decimal.RequireFromString("3000.0000000000"),
+			Status:    "ACTIVE",
+		}},
+		Orders: []repo.OrderRow{{
+			OrderID: order1, AccountID: acctA,
+			Symbol: "XAUUSD", Side: wire.SideBuy, Amount: 1000,
+			Quote:  decimal.RequireFromString("100.0000000000"),
+			Margin: margin,
+		}},
+	}
+}
+
+// Issue #4: this position reaches the stop-out level on the bid, and the replay showed
+// the engine waiting for an ask that said the same number seconds later. Pricing the
+// exit at the ask — a side a long cannot sell into — held Equity above the threshold
+// while the position was already past it.
+func TestA2GoldPositionIsClosedByTheBidThatReachesTheLevel(t *testing.T) {
+	h := newHarness(t, a2Snapshot())
+	require.Len(t, h.view.Replace(h.db.snap), 0)
+
+	// Equity 5100 over Used Margin 10000 is a Level of 0.51: above the level, so
+	// nothing is decided. This is the batch the old rule read as a breach-worthy
+	// market and, one tick earlier, as a safe one.
+	_, err := h.quotePass(h.quote("XAUUSD", "92.2000000000", "92.1000000000"))
+	require.NoError(t, err)
+	require.Empty(t, h.closes())
+
+	// The bid has fallen to 92: Equity exactly 5000, Level exactly 0.5, which is the
+	// level the engine acts at. The ask is still a tenth higher, and irrelevant.
+	h.clock.advance(200 * time.Millisecond)
+	_, err = h.quotePass(h.quote("XAUUSD", "92.1000000000", "92.0000000000"))
+	require.NoError(t, err)
+	closes := h.closes()
+	require.Len(t, closes, 1, "the batch that reaches the level on the bid is the batch that asks for the close")
+	require.Equal(t, order1.String(), closes[0].Payload.OrderID)
+}
+
 // A publish failure leaves the offsets where they were. That is the whole retry
 // mechanism: the same records come back, the same state gives the same decision,
 // and the same close_id makes the resend a replay rather than a second close.
@@ -321,7 +367,7 @@ func TestPublishFailureLeavesOffsetsUncommitted(t *testing.T) {
 	h.view.Replace(h.db.snap)
 	h.prod.err = errors.New("broker said no")
 
-	committed, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	committed, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.Error(t, err)
 	require.False(t, committed, "a close that was not sent must not be acknowledged")
 	require.Empty(t, h.prod.batches)
@@ -337,19 +383,19 @@ func TestUnansweredCloseWaitsForThePendingTTL(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1))
 	h.view.Replace(h.db.snap)
 
-	_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	first := h.closes()[0]
 
 	for i := 0; i < 3; i++ {
 		h.clock.advance(200 * time.Millisecond)
-		_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+		_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 		require.NoError(t, err)
 	}
 	require.Len(t, h.closes(), 1, "one close_id, one publish, until the TTL passes")
 
 	h.clock.advance(31 * time.Second)
-	_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 
 	again := h.closes()
@@ -370,7 +416,7 @@ func TestRetriableRefusalRetriesTheSameCloseID(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1))
 	h.view.Replace(h.db.snap)
 
-	_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	first := h.closes()[0]
 
@@ -382,7 +428,7 @@ func TestRetriableRefusalRetriesTheSameCloseID(t *testing.T) {
 		require.True(t, committed, "a refusal is information the pass acted on, so its offsets move")
 
 		h.clock.advance(300 * time.Millisecond)
-		_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+		_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 		require.NoError(t, err)
 	}
 
@@ -411,7 +457,7 @@ func TestPermanentRefusalDropsThePosition(t *testing.T) {
 			h := newHarness(t, breachedSnapshot(acctA, order1))
 			h.view.Replace(h.db.snap)
 
-			_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+			_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 			require.NoError(t, err)
 			first := h.closes()[0]
 
@@ -425,7 +471,7 @@ func TestPermanentRefusalDropsThePosition(t *testing.T) {
 
 			for i := 0; i < 3; i++ {
 				h.clock.advance(10 * time.Second)
-				_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+				_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 				require.NoError(t, err)
 			}
 			require.Len(t, h.closes(), 1, "a position trading says is gone is not asked for again")
@@ -439,7 +485,7 @@ func TestUnexpectedRefusalHoldsTheClaimRatherThanRetrying(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1))
 	h.view.Replace(h.db.snap)
 
-	_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	first := h.closes()[0]
 
@@ -447,7 +493,7 @@ func TestUnexpectedRefusalHoldsTheClaimRatherThanRetrying(t *testing.T) {
 	require.NoError(t, err)
 
 	h.clock.advance(1 * time.Second)
-	_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 1, "a permanent code is not retried inside its window")
 
@@ -456,7 +502,7 @@ func TestUnexpectedRefusalHoldsTheClaimRatherThanRetrying(t *testing.T) {
 	require.Len(t, a.Positions, 1, "the position stays watched, because VALIDATION says nothing about it")
 
 	h.clock.advance(31 * time.Second)
-	_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 2, "after the window it is asked for again, with a fresh close_id")
 	require.NotEqual(t, first.Payload.CloseID, h.closes()[1].Payload.CloseID)
@@ -468,7 +514,7 @@ func TestAttemptsExhaustedThenAFreshCloseID(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1))
 	h.view.Replace(h.db.snap)
 
-	_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	first := h.closes()[0]
 
@@ -481,7 +527,7 @@ func TestAttemptsExhaustedThenAFreshCloseID(t *testing.T) {
 		_, err = h.tradePass(h.refusal(last.CommandID, acctA.String(), order1.String(), wire.CodeQuoteStale))
 		require.NoError(t, err)
 		h.clock.advance(300 * time.Millisecond)
-		_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+		_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 		require.NoError(t, err)
 	}
 	require.Len(t, h.closes(), 3, "CLOSE_MAX_ATTEMPTS bounds the publishes for one close_id")
@@ -491,7 +537,7 @@ func TestAttemptsExhaustedThenAFreshCloseID(t *testing.T) {
 	_, err = h.tradePass(h.refusal(h.closes()[2].CommandID, acctA.String(), order1.String(), wire.CodeQuoteStale))
 	require.NoError(t, err)
 	h.clock.advance(1 * time.Second)
-	_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 3)
 
@@ -500,7 +546,7 @@ func TestAttemptsExhaustedThenAFreshCloseID(t *testing.T) {
 	require.True(t, p.Exhausted)
 
 	h.clock.advance(31 * time.Second)
-	_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 4)
 	require.NotEqual(t, first.Payload.CloseID, h.closes()[3].Payload.CloseID,
@@ -512,7 +558,7 @@ func TestCloseEventCreditsTheBalanceAndClearsTheClaim(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1))
 	h.view.Replace(h.db.snap)
 
-	_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	first := h.closes()[0]
 
@@ -531,7 +577,7 @@ func TestCloseEventCreditsTheBalanceAndClearsTheClaim(t *testing.T) {
 
 	// Nothing left to decide, so nothing is published again.
 	h.clock.advance(10 * time.Second)
-	_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 1)
 }
@@ -597,7 +643,7 @@ func TestPlaceOrderEventRequiresCommittedPositionAndBalance(t *testing.T) {
 
 	require.Nil(t, h.view.AccountOrNil(acctB), "stale opening after deletion cannot resurrect the row")
 
-	_, err = h.quotePass(h.quote("EURUSD", "0.5000", "0.4999"))
+	_, err = h.quotePass(h.quote("EURUSD", "0.5001", "0.5000"))
 	require.NoError(t, err)
 	require.Empty(t, h.closes())
 	b := breachedSnapshot(acctB, order1)
@@ -624,7 +670,7 @@ func TestReconcileReplacesTheViewAndReDecidesEverything(t *testing.T) {
 	// A price first, because a reconcile re-decides against whatever the cache
 	// holds: an empty cache would make the pass below Unpriced rather than a
 	// breach, which is a different thing worth testing on its own.
-	_, err := h.quotePass(h.quote("EURUSD", "1.0550000000", "1.0549000000"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551000000", "1.0550000000"))
 	require.NoError(t, err)
 	require.Empty(t, h.closes(), "the account holds nothing yet, so there is nothing to close")
 
@@ -667,7 +713,7 @@ func TestFailedReconcileKeepsTheView(t *testing.T) {
 	require.Len(t, a.Positions, 1)
 
 	// Prices still decide, which is the point of keeping the view.
-	_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 1)
 	require.Empty(t, h.engine.Stats().Reason, "a pass that published is not reported as a failure")
@@ -681,7 +727,7 @@ func TestEmptyBookReconcileEmptiesTheView(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1))
 	h.view.Replace(h.db.snap)
 
-	_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 1, "the breach decides before the reconcile arrives")
 
@@ -722,7 +768,7 @@ func TestReconcileReportsDriftWithoutActingOnIt(t *testing.T) {
 
 	// Margin Level is Equity over Used Margin, so quota is not in the arithmetic:
 	// at a flat price the account is at 1000/1100 and stays open.
-	_, err := h.quotePass(h.quote("EURUSD", "1.1000000000", "1.0999000000"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.1001000000", "1.1000000000"))
 	require.NoError(t, err)
 	require.Empty(t, h.closes())
 	require.Equal(t, 0, h.engine.Stats().Below)
@@ -741,7 +787,7 @@ func TestMissingQuoteDecidesNothing(t *testing.T) {
 		"a price for a symbol nobody holds decides nothing")
 
 	// The quote for the symbol the account actually holds decides it.
-	_, err = h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err = h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 1)
 }
@@ -752,7 +798,7 @@ func TestStaleQuoteStopsDeciding(t *testing.T) {
 	h := newHarness(t, breachedSnapshot(acctA, order1))
 	h.view.Replace(h.db.snap)
 
-	_, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	_, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.Len(t, h.closes(), 1)
 
@@ -760,7 +806,7 @@ func TestStaleQuoteStopsDeciding(t *testing.T) {
 	// newer than the one it replaces, so it is kept, and it is still too old to
 	// decide with.
 	h.clock.advance(2 * time.Second)
-	_, err = h.quotePass(h.quoteAt("EURUSD", "1.055", "1.0549", h.clock.now().Add(-1500*time.Millisecond)))
+	_, err = h.quotePass(h.quoteAt("EURUSD", "1.0551", "1.055", h.clock.now().Add(-1500*time.Millisecond)))
 	require.NoError(t, err)
 	require.Equal(t, 1, h.cache.Held(), "the symbol is held, and unusable")
 	require.Equal(t, 1, h.engine.Stats().Unpriced)
@@ -803,7 +849,7 @@ func TestQuoteBurstCoalescesAndLastWins(t *testing.T) {
 			h.clock.now().Add(-200*time.Millisecond).UnixNano(),
 		)),
 	}
-	newer := h.quote("EURUSD", "1.055", "1.0549")
+	newer := h.quote("EURUSD", "1.0551", "1.055")
 
 	committed, err := h.quotePass(older, newer)
 	require.NoError(t, err)
@@ -814,7 +860,7 @@ func TestQuoteBurstCoalescesAndLastWins(t *testing.T) {
 
 	q, ok := h.cache.Get("EURUSD")
 	require.True(t, ok)
-	require.Equal(t, "1.0550", q.Ask.StringFixed(4))
+	require.Equal(t, "1.0550", q.Bid.StringFixed(4), "the side a long is priced at came from the newer batch")
 }
 
 // A malformed quote batch is dropped like trading drops one, and the offsets still
@@ -825,7 +871,7 @@ func TestMalformedQuoteBatchIsDroppedAndCommitted(t *testing.T) {
 	h.view.Replace(h.db.snap)
 
 	bad := broker.Message{Topic: "fx.quotes", Key: "EURUSD", Value: []byte("{not json")}
-	committed, err := h.quotePass(bad, h.quote("EURUSD", "1.055", "1.0549"))
+	committed, err := h.quotePass(bad, h.quote("EURUSD", "1.0551", "1.055"))
 	require.NoError(t, err)
 	require.True(t, committed)
 	require.Len(t, h.closes(), 1, "the good batch in the same job still decided")
@@ -861,7 +907,7 @@ func TestStoppingRefusesToPublishAndLeavesOffsetsUncommitted(t *testing.T) {
 	h.view.Replace(h.db.snap)
 	h.engine.StopQueued()
 
-	committed, err := h.quotePass(h.quote("EURUSD", "1.055", "1.0549"))
+	committed, err := h.quotePass(h.quote("EURUSD", "1.0551", "1.055"))
 	require.Error(t, err)
 	require.False(t, committed)
 	require.Empty(t, h.prod.batches)

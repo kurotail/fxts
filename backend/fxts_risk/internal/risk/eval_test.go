@@ -20,9 +20,11 @@ var half = decimal.RequireFromString("0.5")
 
 func TestEvaluateLevelBoundary(t *testing.T) {
 	// One account, one position, chosen so the Level lands exactly on the
-	// threshold: balance 1000, a BUY of 10000 at 1.1 with margin 1100, and an ask
+	// threshold: balance 1000, a BUY of 10000 at 1.1 with margin 1100, and a bid
 	// 0.045 below the entry — an unrealized loss of 450, leaving Equity of 550 over
-	// Used Margin of 1100.
+	// Used Margin of 1100. A long is priced at the bid, which is the side it can
+	// actually exit at (docs/adr/fxts_common/0012), so the bid is the number that
+	// moves the Level and the ask sits one tick above it.
 	base := func() *state.Account {
 		return &state.Account{
 			ID: uuid.NewV7(), Known: true,
@@ -40,37 +42,37 @@ func TestEvaluateLevelBoundary(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		ask    string
+		bid    string
 		breach bool
 		level  string
 	}{
 		{
 			name:   "exactly at the threshold breaches",
-			ask:    "1.0550000000",
+			bid:    "1.0550000000",
 			breach: true,
 			level:  "0.5000000000",
 		},
 		{
 			name:   "one tick below the threshold breaches",
-			ask:    "1.0549999999", // Equity 549.999999 over margin 1100
+			bid:    "1.0549999999", // Equity 549.999999 over margin 1100
 			breach: true,
 			level:  "0.4999999991",
 		},
 		{
 			name:   "one tick above the threshold does not",
-			ask:    "1.0550000001", // Equity 550.000001 over margin 1100
+			bid:    "1.0550000001", // Equity 550.000001 over margin 1100
 			breach: false,
 			level:  "0.5000000009",
 		},
 		{
 			name:   "a level of zero breaches",
-			ask:    "1.0100000000", // Equity 100, so Level 0.0909090909
+			bid:    "1.0100000000", // Equity 100, so Level 0.0909090909
 			breach: true,
 			level:  "0.0909090909",
 		},
 		{
 			name:   "a negative Equity breaches",
-			ask:    "0.9000000000", // Equity -1000, so the account owes more than it holds
+			bid:    "0.9000000000", // Equity -1000, so the account owes more than it holds
 			breach: true,
 			level:  "-0.9090909091",
 		},
@@ -84,8 +86,8 @@ func TestEvaluateLevelBoundary(t *testing.T) {
 				Timestamp: now.UnixNano(),
 				Quotes: []wire.Quote{{
 					Symbol:    "EURUSD",
-					Ask:       wire.NewAmount(decimal.RequireFromString(tc.ask)),
-					Bid:       wire.NewAmount(decimal.RequireFromString(tc.ask).Sub(decimal.RequireFromString("0.0001"))),
+					Ask:       wire.NewAmount(decimal.RequireFromString(tc.bid).Add(decimal.RequireFromString("0.0001"))),
+					Bid:       wire.NewAmount(decimal.RequireFromString(tc.bid)),
 					Timestamp: now.UnixNano(),
 				}},
 			}, quoteMaxSkew, now)
@@ -107,8 +109,8 @@ func TestEvaluateRejectsStaleQuote(t *testing.T) {
 		Timestamp: now.Add(-2 * time.Second).UnixNano(),
 		Quotes: []wire.Quote{{
 			Symbol:    "EURUSD",
-			Ask:       wire.NewAmount(decimal.RequireFromString("1.055")),
-			Bid:       wire.NewAmount(decimal.RequireFromString("1.0549")),
+			Ask:       wire.NewAmount(decimal.RequireFromString("1.0551")),
+			Bid:       wire.NewAmount(decimal.RequireFromString("1.055")),
 			Timestamp: now.Add(-2 * time.Second).UnixNano(),
 		}},
 	}, quoteMaxSkew, now)
@@ -217,19 +219,10 @@ func TestEquityExcludesMargin(t *testing.T) {
 	require.False(t, v.Breach)
 }
 
-// A long buys back at the ask and a short sells into the bid, which is trading's
-// rule. Swapping them would make this engine's Level disagree with the credit
-// trading posts.
-func TestClosePriceUsesTheCorrectSideOfTheBook(t *testing.T) {
-	q := wire.Quote{
-		Symbol: "EURUSD",
-		Ask:    wire.NewAmount(decimal.RequireFromString("1.1010")),
-		Bid:    wire.NewAmount(decimal.RequireFromString("1.1000")),
-	}
-	require.Equal(t, "1.1010", ClosePrice(wire.SideBuy, q).StringFixed(4))
-	require.Equal(t, "1.1000", ClosePrice(wire.SideSell, q).StringFixed(4))
-}
-
+// A long leaves by selling into the bid and a short by buying back at the ask — the
+// contract's rule, in wire.ClosePrice, and pinned there. What these tests pin is
+// what that rule does to a book: an unchanged market is not a free close, and Equity
+// moves on the side a position can actually exit at.
 func TestUnrealizedPnL(t *testing.T) {
 	q := wire.Quote{
 		Symbol: "EURUSD",
@@ -245,29 +238,34 @@ func TestUnrealizedPnL(t *testing.T) {
 		want   string
 	}{
 		{
-			name: "a long gains the move from entry to the ask",
-			side: wire.SideBuy, amount: 10000, entry: "1.1000",
+			name: "a long that opened at the ask leaves at the bid, so a market that has not moved costs the spread",
+			side: wire.SideBuy, amount: 10000, entry: "1.1010",
+			want: "-10.0000000000",
+		},
+		{
+			name: "a long gains the move from entry to the bid",
+			side: wire.SideBuy, amount: 10000, entry: "1.0990",
 			want: "10.0000000000",
 		},
 		{
-			name: "a long loses when the ask falls below entry",
+			name: "a long loses when the bid falls below entry",
 			side: wire.SideBuy, amount: 10000, entry: "1.1050",
-			want: "-40.0000000000",
+			want: "-50.0000000000",
 		},
 		{
-			name: "a short is flat when the bid equals entry",
+			name: "a short that opened at the bid leaves at the ask, so a market that has not moved costs the spread",
 			side: wire.SideSell, amount: 10000, entry: "1.1000",
-			want: "0.0000000000",
+			want: "-10.0000000000",
 		},
 		{
-			name: "a short loses when the bid rises above entry",
-			side: wire.SideSell, amount: 10000, entry: "1.0900",
-			want: "-100.0000000000",
-		},
-		{
-			name: "a short gains when the bid falls below entry",
-			side: wire.SideSell, amount: 5000, entry: "1.1010",
+			name: "a short gains when the ask falls below entry",
+			side: wire.SideSell, amount: 5000, entry: "1.1020",
 			want: "5.0000000000",
+		},
+		{
+			name: "a short loses when the ask rises above entry",
+			side: wire.SideSell, amount: 10000, entry: "1.0990",
+			want: "-20.0000000000",
 		},
 	}
 
@@ -280,6 +278,36 @@ func TestUnrealizedPnL(t *testing.T) {
 			require.Equal(t, tc.want, got.StringFixed(10))
 		})
 	}
+}
+
+// Issue #4, the A2 replay. Balance 13000, a long of 1000 units of gold opened at
+// 100 with margin 10000: a bid of 92 is an Equity of exactly 5000 over a Used Margin
+// of 10000, which is a Margin Level of exactly 0.5 — the level at which the engine
+// acts. Pricing that exit at the ask, which a long cannot sell into, put Equity one
+// hundred above the threshold and let the liquidation wait for a later quote batch.
+func TestALongAtTheBidsStopOutLevelIsBreached(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	cache := quote.NewCache()
+	cache.Apply(wire.QuoteBatch{Timestamp: now.UnixNano(), Quotes: []wire.Quote{{
+		Symbol:    "XAUUSD",
+		Ask:       wire.NewAmount(decimal.RequireFromString("92.1000000000")),
+		Bid:       wire.NewAmount(decimal.RequireFromString("92.0000000000")),
+		Timestamp: now.UnixNano(),
+	}}}, quoteMaxSkew, now)
+
+	a := account(state.Position{
+		OrderID: uuid.NewV7(), Symbol: "XAUUSD", Side: wire.SideBuy, Amount: 1000,
+		Quote: decimal.RequireFromString("100.0000000000"),
+		Margin: decimal.RequireFromString("10000.0000000000"),
+	})
+	a.Balance = decimal.RequireFromString("13000")
+
+	v := Evaluate(a, cache, time.Second, half, now)
+	require.Empty(t, v.Cause)
+	require.Equal(t, "5000.0000000000", v.Equity.StringFixed(10),
+		"13000 less the 8000 the bid says this position has lost")
+	require.Equal(t, "0.5000000000", v.Level.StringFixed(10))
+	require.True(t, v.Breach, "the level at which the engine acts is reached on the bid, not on the ask")
 }
 
 // A level that cannot divide exactly — 1 over 3 — must still be comparable rather

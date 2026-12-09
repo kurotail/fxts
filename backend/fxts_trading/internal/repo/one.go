@@ -218,7 +218,7 @@ func (d *DB) closeOne(ctx context.Context, tx pgx.Tx, it model.Item, at model.Qu
 	if err != nil {
 		return rejected(it, rejectFromErr(err)), noStamp, nil
 	}
-	price, refusal := closePrice(side, quote)
+	price, refusal := storeableCloseQuote(side, quote)
 	if refusal != nil {
 		return rejected(it, *refusal), noStamp, nil
 	}

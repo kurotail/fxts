@@ -148,6 +148,41 @@ func TestOpenPriceAndMargin(t *testing.T) {
 		Margin(q.Ask.Money).String())
 }
 
+// A close is the mirror of a place: a long leaves by selling, so it pays the bid, and
+// a short leaves by buying back, so it pays the ask. Pricing an exit at the side the
+// position opened at makes a round trip free — the bug this pins out of the contract
+// (docs/adr/fxts_common/0012).
+func TestClosePriceIsTheOtherSideOfTheBook(t *testing.T) {
+	q := Quote{
+		Symbol:    "EURUSD",
+		Ask:       NewAmount(decimal.RequireFromString("1.08512")),
+		Bid:       NewAmount(decimal.RequireFromString("1.08500")),
+		Timestamp: time.Now().UnixNano(),
+	}
+	buy := PlaceOrderPayload{Side: SideBuy, Amount: 100}
+	sell := PlaceOrderPayload{Side: SideSell, Amount: 100}
+
+	require.Equal(t, "1.085", ClosePrice(SideBuy, q).String(),
+		"a long exits by selling into the bid")
+	require.Equal(t, "1.08512", ClosePrice(SideSell, q).String(),
+		"a short exits by buying back at the ask")
+
+	// A mirror, not a coincidence: whatever a position paid to open, it pays the
+	// other side to leave.
+	require.Equal(t, buy.OpenPrice(q), ClosePrice(SideSell, q),
+		"a short opens at the bid and leaves at the ask")
+	require.Equal(t, sell.OpenPrice(q), ClosePrice(SideBuy, q),
+		"a long opens at the ask and leaves at the bid")
+
+	// An unchanged market is therefore not a free close. A round trip on this quote
+	// costs one tick of spread per unit, whichever way the position was held:
+	// 0.00012 × 100 units.
+	require.Equal(t, "-0.012", ClosePrice(SideBuy, q).Sub(buy.OpenPrice(q)).
+		Mul(FromInt(100)).String())
+	require.Equal(t, "-0.012", ClosePrice(SideSell, q).Sub(sell.OpenPrice(q)).Neg().
+		Mul(FromInt(100)).String())
+}
+
 func TestCloseOrderPayloadIsShared(t *testing.T) {
 	raw := json.RawMessage(`{"user_id":"` + uuid.NewV7().String() +
 		`","account_id":"` + uuid.NewV7().String() +
