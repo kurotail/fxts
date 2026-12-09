@@ -336,6 +336,12 @@ applied yet has no row here, because there is nothing to report about it. `close
 and `source` is who closed it: `GATEWAY_USER`, `GATEWAY_ADMIN`, `RISK_ENGINE` for a
 forced close, or `ACCOUNTCTL`.
 
+A close is priced at the *other* side of the book from the one the order opened at —
+the bid for a buy, the ask for a sell (`docs/adr/fxts_common/0012`) — so `close_price`
+is never expected to equal `open_price` on a market that has moved, and a round trip on
+one that has not still costs the spread. The entry above is a buy that opened at the
+1.60886 ask and left at the 1.61537 bid under 15 seconds later: `6.51` credited.
+
 Query parameters, all optional:
 
 | Parameter     | Meaning                                                       |
@@ -388,6 +394,13 @@ gateway did not make. `symbol` is 6 to 9 uppercase letters, `side` is `buy` or `
 and `amount` is a positive integer no larger than 1000000000 — the contract's rules
 (`fxts_common/wire`, `docs/adr/fxts_common/0005`), checked before the command is published so a
 bad order fails with a message instead of landing in a dead-letter queue.
+
+Neither shape names a price: trading decides it from the side of the book. A `buy` opens
+at the ask and leaves at the bid, a `sell` opens at the bid and leaves at the ask
+(`wire.OpenPrice`, `wire.ClosePrice`, `docs/adr/fxts_common/0012`). Trading prices both
+against the freshest quote it holds for the symbol, which this gateway pushes to it, so
+what a close settles at is the market as trading last read it rather than the
+`open_price` this API reports back later.
 
 `account_id` must be the caller's own, and for a close `order_id` must be an order on
 that account. Both answer `404` — `account_not_found` and `order_not_found` — for
@@ -467,6 +480,11 @@ older than `WS_QUOTE_MAX_AGE` (default 1s) is absent rather than answered at its
 known value, exactly as the stream leaves it out. An empty `items` array is a normal
 answer and means no batch has arrived inside the window; `cmd/loadgen` is the only
 thing in this repository that publishes `fx.quotes`.
+
+Those two numbers are the two prices the caller's own orders transact at: a `buy` fills at
+the `ask` and a `sell` at the `bid` going in, and at the opposite side coming out
+(`docs/adr/fxts_common/0012`). The gap between them is therefore what a round trip costs on
+a market that has not moved.
 
 `Cache-Control: no-store` is set on every answer: a snapshot is a second old and changes
 a second later, so a proxy or a browser that held one would show a market that has moved.

@@ -21,7 +21,7 @@ The interface is in Traditional Chinese. The steps below include the labels show
 
 1. Sign in with `demo` / `demo` and select **主要帳戶** (Main account).
 2. Select EURUSD and **買入** (Buy), enter `2000`, and click **送出訂單** (Submit order). The screen first shows that the request is awaiting a result. About a second later it confirms the open position. Available quota falls from USD 24,891.48 to USD 24,674.44.
-3. Under **未平倉** (Open positions), find the 2,000-unit EURUSD position marked **剛開倉** (Just opened). Click **平倉** (Close position), verify the account, currency pair, and amount, then click **確認平倉** (Confirm close). The app switches to **平倉紀錄** (Closed positions) and highlights the position. Realized P&L is USD 0.00 and available quota is USD 24,891.48.
+3. Under **未平倉** (Open positions), find the 2,000-unit EURUSD position marked **剛開倉** (Just opened). Click **平倉** (Close position), verify the account, currency pair, and amount, then click **確認平倉** (Confirm close). The app switches to **平倉紀錄** (Closed positions) and highlights the position. Realized P&L is USD −0.08 — the position paid the 1.08522 ask to open and receives the 1.08518 bid to close, so an unchanged market still costs the spread (`docs/adr/fxts_common/0012`) — and available quota is USD 24,891.40.
 4. If a submitted order does not appear in time, its result stays unconfirmed. Click **重新查詢** (Refresh orders). If the submit request failed to return a result, check the order list before deciding whether to submit another order.
 
 ## Day 4 UI checks

@@ -1,6 +1,8 @@
 # 12. A close pays the other side of the book, and `wire` owns that rule
 
-Status: accepted.
+Status: accepted. Extends [ADR-0004](0004-wire-owns-the-message-contract.md): the
+package that spells the contract also owns which side of the book a place and a close
+transact against.
 
 ## Context
 

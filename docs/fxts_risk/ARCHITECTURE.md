@@ -74,8 +74,8 @@ opened at (`docs/adr/fxts_common/0012`). A long has no sell order to put into th
 so reading its Equity there flatters the book: it keeps Level above the threshold while
 the bid already says the position is past it. Pricing both services from the same
 function is what makes the Level this engine acts on and the loss trading credits the
-same number. Issue #4 was a gold long whose liquidation waited seconds for an ask to
-reach the level the bid had already reached.
+same number. Issue #4 was a long of 1000 units of KRMUSD opened at 100 whose
+liquidation waited seconds for the ask to reach the level the bid had already reached.
 
 Margin appears in Used Margin and nowhere in Equity: it sits in `quota`, not in
 `balance`, so counting it in Equity as well would double-count the locked margin.
@@ -134,6 +134,13 @@ a usable price is:
 - **Age is checked on read, not on write.** A price older than `QUOTE_MAX_AGE` reports
   absent rather than old. Pricing a position against a price the market stopped
   reporting is how a risk engine liquidates against a market that no longer exists.
+
+What is *not* copied is the side of the book a position is priced at: `UnrealizedPnL`
+calls `wire.ClosePrice`, the same function trading settles a close with, so the two
+services cannot drift apart on the one number that decides a liquidation
+(`docs/adr/fxts_common/0012`). Quote acceptance is copied because each service enforces
+it on its own cache; this is shared because the Level this engine acts on and the loss
+trading credits have to be the same arithmetic on the same side.
 
 The quote queue is bounded and drops the oldest entry when full, because a superseded
 price is worthless and the quote path must never block. The event queue is bounded too
