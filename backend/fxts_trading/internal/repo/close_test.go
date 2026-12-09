@@ -60,18 +60,18 @@ func TestARoundTripPaysTheSpreadOnBothSides(t *testing.T) {
 		"a short pays the same spread buying back at the ask")
 }
 
-// Issue #4: the A2 gold position, at the numbers risk decides the liquidation on.
-// Entry 100, 1000 units, a bid of 92 — the same move the engine priced into Equity, so
-// the Level and the credited loss cannot disagree.
+// Issue #4: the A2 position, at the numbers risk decides the liquidation on. Entry 100,
+// 1000 units, the report's quote at 15:00.0 — bid 92.000, ask 92.300 — the same move the
+// engine priced into Equity, so the Level and the credited loss cannot disagree.
 func TestACloseCreditsTheLossTheRiskEnginePriced(t *testing.T) {
-	q := quoteAt(t, "XAUUSD", "92.1000000000", "92.0000000000")
-	long := orderRow{Symbol: "XAUUSD", Side: wire.SideBuy, Amount: 1000,
+	q := quoteAt(t, "KRMUSD", "92.3000000000", "92.0000000000")
+	long := orderRow{Symbol: "KRMUSD", Side: wire.SideBuy, Amount: 1000,
 		Quote: decimal.RequireFromString("100.0000000000")}
 
 	price, refusal := storeableCloseQuote(long.Side, q)
 	require.Nil(t, refusal)
 	require.Equal(t, "92.0000000000", price.StringFixed(10),
-		"the bid, where a long can sell — the ask a tenth higher is not a price it can exit at")
+		"the bid, where a long can sell — the ask 300 thousandths higher is not a price it can exit at")
 	require.Equal(t, "-8000.0000000000", realizedPnl(long, price).StringFixed(10),
 		"1000 units of the 8 the bid says this position has lost")
 }

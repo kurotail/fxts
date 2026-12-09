@@ -25,11 +25,14 @@ exited; a long closes where a long can actually close".
 That justification is backwards, and issue #4 showed what it costs. A long is a position
 you leave by selling. It has no order that transacts against the ask, so pricing it there
 is pricing it at a price it cannot trade at. In the replay the issue reports — balance
-13000, a long of 1000 units of gold opened at 100 with margin 10000 — the bid of 92.000
-puts Equity at 5000 over Used Margin of 10000, which is a Margin Level of exactly the
-0.5 stop-out level the engine acts at. The same quote read at the ask of 92.100 says
-Equity 5100 and Level 0.51, so nothing is breached, and the liquidation waits for a later
-batch — about five seconds in the replay, in a market moving through the threshold.
+13000, a long of 1000 units of KRMUSD opened at 100 with margin 10000 — the quote at
+15:00.0 is bid 92.000 / ask 92.300. The bid puts Equity at 5000 over Used Margin of 10000,
+which is a Margin Level of exactly the 0.5 stop-out level the engine acts at. The same
+quote read at the ask says Equity 5300 and Level 0.53, which is the 53.00% the report
+records as untriggered, so nothing is breached and the liquidation waits for a later
+batch — about five seconds in the replay, until that gap between the two prices closed.
+The issue's point is that gap is a spread: risk received and evaluated `Bid=92.000` about
+3 ms after it was published, so the difference between the two rows is not broker latency.
 
 The second consequence is quieter and worse. Pricing both ends of a round trip at the same
 side makes the spread cost nothing: open a long at the ask 100.030, close it at 100.030,

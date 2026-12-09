@@ -280,23 +280,26 @@ func TestUnrealizedPnL(t *testing.T) {
 	}
 }
 
-// Issue #4, the A2 replay. Balance 13000, a long of 1000 units of gold opened at
-// 100 with margin 10000: a bid of 92 is an Equity of exactly 5000 over a Used Margin
-// of 10000, which is a Margin Level of exactly 0.5 — the level at which the engine
-// acts. Pricing that exit at the ask, which a long cannot sell into, put Equity one
-// hundred above the threshold and let the liquidation wait for a later quote batch.
+// Issue #4, the A2 replay's first row: balance 13000, a long of 1000 units of KRMUSD
+// opened at 100 with margin 10000. The report's quote at 15:00.0 is bid 92.000 / ask
+// 92.300, and the report says the level was 53.00% and did not trigger. It is 53.00%
+// only because the exit was read at the ask: Equity there is 5300, while the bid — the
+// side this long can sell into — gives Equity 5000 over Used Margin 10000, a Margin
+// Level of exactly 0.5, the level at which the engine acts. The gap between bid and ask
+// is a spread, not broker latency, and pricing the exit inside it is what held the
+// liquidation until the spread collapsed five seconds later.
 func TestALongAtTheBidsStopOutLevelIsBreached(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	cache := quote.NewCache()
 	cache.Apply(wire.QuoteBatch{Timestamp: now.UnixNano(), Quotes: []wire.Quote{{
-		Symbol:    "XAUUSD",
-		Ask:       wire.NewAmount(decimal.RequireFromString("92.1000000000")),
+		Symbol:    "KRMUSD",
+		Ask:       wire.NewAmount(decimal.RequireFromString("92.3000000000")),
 		Bid:       wire.NewAmount(decimal.RequireFromString("92.0000000000")),
 		Timestamp: now.UnixNano(),
 	}}}, quoteMaxSkew, now)
 
 	a := account(state.Position{
-		OrderID: uuid.NewV7(), Symbol: "XAUUSD", Side: wire.SideBuy, Amount: 1000,
+		OrderID: uuid.NewV7(), Symbol: "KRMUSD", Side: wire.SideBuy, Amount: 1000,
 		Quote: decimal.RequireFromString("100.0000000000"),
 		Margin: decimal.RequireFromString("10000.0000000000"),
 	})

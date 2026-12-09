@@ -315,7 +315,7 @@ func TestBreachPublishesOneBurstThenCommits(t *testing.T) {
 }
 
 // a2Snapshot is the book issue #4 replayed: balance 13000, one long of 1000 units of
-// gold opened at 100 with margin 10000, so quota is 3000 and Used Margin 10000.
+// KRMUSD opened at 100 with margin 10000, so quota is 3000 and Used Margin 10000.
 func a2Snapshot() repo.Snapshot {
 	margin := decimal.RequireFromString("10000.0000000000")
 	return repo.Snapshot{
@@ -327,7 +327,7 @@ func a2Snapshot() repo.Snapshot {
 		}},
 		Orders: []repo.OrderRow{{
 			OrderID: order1, AccountID: acctA,
-			Symbol: "XAUUSD", Side: wire.SideBuy, Amount: 1000,
+			Symbol: "KRMUSD", Side: wire.SideBuy, Amount: 1000,
 			Quote:  decimal.RequireFromString("100.0000000000"),
 			Margin: margin,
 		}},
@@ -335,24 +335,25 @@ func a2Snapshot() repo.Snapshot {
 }
 
 // Issue #4: this position reaches the stop-out level on the bid, and the replay showed
-// the engine waiting for an ask that said the same number seconds later. Pricing the
-// exit at the ask — a side a long cannot sell into — held Equity above the threshold
-// while the position was already past it.
-func TestA2GoldPositionIsClosedByTheBidThatReachesTheLevel(t *testing.T) {
+// the engine waiting seconds for an ask that said the same number. Pricing the exit at
+// the ask — a side a long cannot sell into — held Equity above the threshold while the
+// position was already past it.
+func TestA2PositionIsClosedByTheBidThatReachesTheLevel(t *testing.T) {
 	h := newHarness(t, a2Snapshot())
 	require.Len(t, h.view.Replace(h.db.snap), 0)
 
 	// Equity 5100 over Used Margin 10000 is a Level of 0.51: above the level, so
-	// nothing is decided. This is the batch the old rule read as a breach-worthy
-	// market and, one tick earlier, as a safe one.
-	_, err := h.quotePass(h.quote("XAUUSD", "92.2000000000", "92.1000000000"))
+	// nothing is decided.
+	_, err := h.quotePass(h.quote("KRMUSD", "92.4000000000", "92.1000000000"))
 	require.NoError(t, err)
 	require.Empty(t, h.closes())
 
-	// The bid has fallen to 92: Equity exactly 5000, Level exactly 0.5, which is the
-	// level the engine acts at. The ask is still a tenth higher, and irrelevant.
+	// The report's 15:00.0 row: bid 92.000, ask 92.300. On the bid this is Equity
+	// exactly 5000 over Used Margin 10000 — a Level of exactly 0.5, the level the engine
+	// acts at. The report read this same quote as 53.00% and untriggered, because it
+	// priced the exit at the ask, 300 thousandths inside a spread that is not latency.
 	h.clock.advance(200 * time.Millisecond)
-	_, err = h.quotePass(h.quote("XAUUSD", "92.1000000000", "92.0000000000"))
+	_, err = h.quotePass(h.quote("KRMUSD", "92.3000000000", "92.0000000000"))
 	require.NoError(t, err)
 	closes := h.closes()
 	require.Len(t, closes, 1, "the batch that reaches the level on the bid is the batch that asks for the close")
