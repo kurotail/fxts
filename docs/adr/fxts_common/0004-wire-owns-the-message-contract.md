@@ -1,6 +1,8 @@
 # 4. `wire` owns the message contract
 
-Status: accepted.
+Status: accepted, extended by
+[ADR-0012](0012-a-close-pays-the-other-side-of-the-book.md): this package owns which
+side of the book a place and a close transact against as well as the vocabulary below.
 
 ## Context
 

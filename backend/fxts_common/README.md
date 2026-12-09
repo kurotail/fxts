@@ -27,7 +27,7 @@ this one is a decision that ADR names rather than leaving implied.
 
 | Package | What it owns |
 |---|---|
-| `wire` | The message contract: Command Envelope and payloads, quote batches, status events, money, error codes, sources, command types, topic names. |
+| `wire` | The message contract: Command Envelope and payloads, quote batches, status events, money, error codes, sources, command types, topic names — and which side of the book a place and a close transact against (`OpenPrice`, `ClosePrice`). |
 | `broker` | The transport seam: `Producer`, `Consumer`, `Job`, `Handler`, `Message`, and the `Topics` set a gate confirmed exists. |
 | `broker/kafka` | The franz-go adapter: batch-shaped jobs, offset commits, consumer groups, lag. |
 | `broker/pulsar` | The pulsar-client-go adapter: shared and key-shared subscriptions, nacks, backlog, admin API. |

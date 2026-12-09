@@ -6,6 +6,12 @@ the trading model. The documented close price, leverage, quote age, public HTTP
 and broker schemas, and the best-effort trading status notification policy stay
 unchanged. The infrastructure repository is outside the review.
 
+One of those stayed unchanged only for as long as this review ran: a close now pays
+the *other* side of the book, decided afterwards in
+[`docs/adr/fxts_common/0012`](../adr/fxts_common/0012-a-close-pays-the-other-side-of-the-book.md)
+from issue #4. The sentence above is what this review promised on its own date, not
+what the rule is today.
+
 ## Acceptance criteria
 
 1. **Trading — amounts and replay.** A successful `UPDATE_BALANCE` delivery

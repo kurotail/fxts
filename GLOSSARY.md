@@ -335,8 +335,8 @@ that status is the close-once guard: a `CLOSED` order can never be closed again.
 PnL (`balance_change`) — the PnL and nothing else, because the margin went back to quota,
 not to balance.
 
-**Realized PnL** — the move between the price the order opened at and the price it closed
-at, times the amount, inverted for a short. The only thing a close adds to balance.
+**Realized PnL** — the move between the price the order opened at and its close price,
+times the amount, inverted for a short. The only thing a close adds to balance.
 
 ## Deciding about a command
 
