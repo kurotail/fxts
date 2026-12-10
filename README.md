@@ -52,6 +52,10 @@ is the contract rather than a description of it. Then a service's documents in
 `docs/<service>/`, which is where the depth lives: the README in `backend/<service>/` says
 what the service is and how to run it and stops there.
 
+`docs/FLOWS.md` is the same territory in time order: two commands — a user's place and
+close, and a liquidation — traced across all four modules, with the failure branches each
+module takes. Read it after `MESSAGES.md` if you want the sequence rather than the shapes.
+
 `docs/adr/<service>/` holds the decision records, numbered per service and named by their
 number. They are records, not a specification: the wording at the time of the decision
 stays, and a change to a current-state fact is added as an Amendment rather than written

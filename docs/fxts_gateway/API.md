@@ -448,6 +448,10 @@ Because the gateway publishes at most once and trading executes at least once, a
 client that never received the `202` cannot retry safely: it never learned the
 `order_id`, so publishing again places a second order.
 
+[`docs/FLOWS.md`](../FLOWS.md) draws this endpoint, the command it publishes, trading's
+transaction and the `trade_event` that answers it as one sequence, including what happens
+when the publish, the commit or the status event fails.
+
 ### GET /quotes
 
 A valid access token, and **no scope** — `GET /ws/quotes`' rule, for the same reason: a

@@ -181,6 +181,10 @@ has no idea who owns an account (`docs/adr/fxts_risk/0002`). The message also ca
 header so a consumer of `fx.orders` can filter this service's commands without decoding
 the payload.
 
+[`docs/FLOWS.md`](../FLOWS.md) traces one of these bursts as a sequence — the quote tick,
+the publish, trading's close transaction, and the scoped read this service does when the
+answer comes back.
+
 Two refusal codes mean a clock disagrees rather than a market moved — `STALE_COMMAND`
 and `FUTURE_TIMESTAMP`. Those log at ERROR naming both clocks and are counted under
 `fxts_risk_close_clock_faults_total`, because a process running ahead of trading has
